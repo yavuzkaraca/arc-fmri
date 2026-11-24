@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--start-from", type=int, default=5)
+parser.add_argument("--start-from", type=int, default=6)
 args = parser.parse_args()
 
 load_dotenv()

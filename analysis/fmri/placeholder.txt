@@ -1,0 +1,3 @@
+Currently the fMRI analysis is handled in another repo. This will be the case until its mostly finished and cleaned up.
+
+Once its finishes, it will be merged to this subfolder of this repo.
