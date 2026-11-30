@@ -137,37 +137,49 @@ def group_legend_handles(color: str, with_chance: bool) -> list[Line2D]:
 # subject_accuracy_rt_overall.png                                             #
 # --------------------------------------------------------------------------- #
 OVERALL_NOTE = ("Error bars: 95% CI (accuracy: Wilson interval on pooled trials; "
-                "RT: t-interval over answered trials)")
- 
- 
+                "RT: t-interval over answered trials). Accuracy uses the left axis, RT the right axis.")
+RT_AXIS_MAX = 10.0  # seconds
+
+
 def plot_subject_overall(table: pd.DataFrame, out_dir: Path) -> None:
+    """Accuracy (left axis) and mean RT (right axis) as paired bars per participant."""
     participants = table["participant"].tolist()
     x = np.arange(len(participants))
-    fig, (ax_acc, ax_rt) = plt.subplots(1, 2, figsize=(max(8, 1.1 * len(participants) + 5), 4.3))
- 
-    bars_with_ci(ax_acc, x, table["accuracy"], table["acc_lo"], table["acc_hi"], BLUE)
+    width, gap = 0.36, 0.02
+    x_acc, x_rt = x - (width + gap) / 2, x + (width + gap) / 2
+    fig, ax_acc = plt.subplots(figsize=(max(8, 0.9 * len(participants) + 3), 4.6))
+    ax_rt = ax_acc.twinx()
+    ax_acc.set_zorder(ax_rt.get_zorder() + 1)  # accuracy labels drawn on top
+    ax_acc.patch.set_visible(False)
+
+    bars_with_ci(ax_acc, x_acc, table["accuracy"], table["acc_lo"], table["acc_hi"], BLUE,
+                 width=width, capsize=2.5)
     add_chance_line(ax_acc)
-    ax_acc.text(len(participants) - 0.35, CHANCE + 0.01, "chance", ha="left", va="bottom",
+    ax_acc.text(len(participants) - 0.45, CHANCE + 0.01, "chance", ha="left", va="bottom",
                 color=INK2, fontsize=8)
-    for xi, row in zip(x, table.itertuples()):
-        ax_acc.text(xi, row.acc_hi + 0.015, f"{row.accuracy:.0%}", ha="center", fontsize=9)
+    bars_with_ci(ax_rt, x_rt, table["rt_mean"], table["rt_lo"], table["rt_hi"], ORANGE,
+                 width=width, capsize=2.5)
+
+    for xa, xr, row in zip(x_acc, x_rt, table.itertuples()):
+        ax_acc.text(xa, row.acc_hi + 0.015, f"{row.accuracy:.0%}", ha="center", fontsize=7.5, color=BLUE)
+        ax_rt.text(xr, row.rt_hi + 0.15, f"{row.rt_mean:.1f}", ha="center", fontsize=7.5, color=ORANGE)
         if row.n_timeouts:
-            ax_acc.text(xi, 0.03, f"{row.n_timeouts} timeout{'s' if row.n_timeouts > 1 else ''}",
-                        ha="center", va="bottom", color="white", fontsize=7, rotation=90)
-    ax_acc.set_xlim(-0.6, len(participants) + 0.3)
-    pct_axis(ax_acc, ylim=(0, 1.1))
-    ax_acc.set_title("Accuracy")
- 
-    bars_with_ci(ax_rt, x, table["rt_mean"], table["rt_lo"], table["rt_hi"], ORANGE)
-    for xi, row in zip(x, table.itertuples()):
-        ax_rt.text(xi, row.rt_hi + 0.08, f"{row.rt_mean:.1f} s", ha="center", fontsize=9)
-    ax_rt.set_ylim(0, table["rt_hi"].max() * 1.15)
-    ax_rt.set_ylabel("seconds")
-    ax_rt.set_title("Mean reaction time (answered trials)")
- 
-    for ax in (ax_acc, ax_rt):
-        ax.set_xticks(x, participants)
-        style_axes(ax)
+            ax_acc.text(xa, 0.03, f"{row.n_timeouts} timeout{'s' if row.n_timeouts > 1 else ''}",
+                        ha="center", va="bottom", color="white", fontsize=6.5, rotation=90)
+
+    ax_acc.set_xlim(-0.6, len(participants) + 0.1)
+    pct_axis(ax_acc, step=0.2, ylim=(0, 1.1))
+    ax_rt.set_ylim(0, RT_AXIS_MAX * 1.1)  # same headroom as accuracy, so the grid lines coincide
+    ax_rt.set_yticks(np.arange(0, RT_AXIS_MAX + 1e-9, 2))
+    ax_acc.set_ylabel("accuracy", color=BLUE)
+    ax_rt.set_ylabel("mean reaction time (s, answered trials)", color=ORANGE)
+    ax_acc.tick_params(axis="y", colors=BLUE)
+    ax_rt.tick_params(axis="y", colors=ORANGE, length=0)
+    ax_rt.spines["right"].set_visible(True)
+    ax_rt.spines["right"].set_color(GRID)
+    ax_rt.spines["top"].set_visible(False)
+    ax_acc.set_xticks(x, participants)
+    style_axes(ax_acc)
     finish(fig, out_dir, "subject_accuracy_rt_overall.png", title="Overall performance per participant",
            note=OVERALL_NOTE)
  
@@ -418,11 +430,77 @@ def plot_group_accuracy_by_rule(subject: pd.DataFrame, group: pd.DataFrame, out_
     finish(fig, out_dir, "group_accuracy_by_rule.png", rect=(0, 0, 1, 1))
  
  
+
+
+
+# --------------------------------------------------------------------------- #
+# group_accuracy_rt_by_context.png (application vs inference)                 #
+# --------------------------------------------------------------------------- #
+CONTEXT_ORDER = ["application", "inference"]
+CONTEXT_NOTE = ("One dot per participant (accuracy: all trials of that context; RT: median of answered trials). "
+                "Black line: mean across participants; error bar: 95% t-interval across participants.")
+
+
+def context_list(table: pd.DataFrame) -> list[str]:
+    """Block contexts present in `table`, application first (unknown ones last, sorted)."""
+    present = set(table["context"])
+    return [c for c in CONTEXT_ORDER if c in present] + sorted(present - set(CONTEXT_ORDER))
+
+
+def plot_group_accuracy_rt_by_context(subject: pd.DataFrame, group: pd.DataFrame, out_dir: Path) -> None:
+    """Accuracy and median RT per block context: one labelled dot per participant, the mean across
+    participants as a line, and its 95 % t-interval as an error bar."""
+    contexts = context_list(subject)
+    fig, axes = plt.subplots(1, 2, figsize=(3.0 * len(contexts) * 2 + 1.5, 5.0))
+    for ax, (value, title, color, is_pct) in zip(axes, [
+        ("accuracy", "Accuracy", BLUE, True),
+        ("rt_median", "Median reaction time", ORANGE, False),
+    ]):
+        stats = group[group["metric"] == value].set_index("context")
+        y_max = 1.05 if is_pct else 1.15 * np.nanmax([subject[value].max(), stats["hi"].max()])
+        if is_pct:
+            add_chance_line(ax)
+        for x0, context in enumerate(contexts):
+            one = subject[subject["context"] == context].sort_values("participant")
+            ys = one[value].to_numpy()
+            mean, lo, hi = stats.loc[context, ["mean", "lo", "hi"]]
+            # mean + CI on the left of the slot, participants swarm to the right of it
+            ax.hlines(mean, x0 - 0.48, x0 + 0.48, color=INK, linewidth=2, zorder=2)
+            ax.errorbar(x0 - 0.42, mean, yerr=[[max(mean - lo, 0)], [max(hi - mean, 0)]], fmt="none",
+                        ecolor=INK, elinewidth=1.6, capsize=5, capthick=1.6, zorder=4)
+            xs = x0 + 0.1 + beeswarm_offsets(ys, min_dy=0.05 * y_max, step=0.14, max_dx=0.56)
+            ax.scatter(xs, ys, s=40, color=color, edgecolor=SURFACE, linewidth=1.1, zorder=3)
+            for xi, yi, pid in zip(xs, ys, one["participant"]):
+                ax.text(xi + 0.04, yi, pid, va="center", ha="left", fontsize=7, color=INK2, zorder=5,
+                        path_effects=[pe.withStroke(linewidth=3, foreground=SURFACE)])
+        ax.set_xticks(range(len(contexts)), [f"{c}\nn={int(stats.loc[c, 'n'])}" for c in contexts])
+        ax.set_xlim(-0.6, len(contexts) - 0.4)
+        if is_pct:
+            pct_axis(ax, ylim=(0, 1.05))
+            ax.set_ylabel("accuracy")
+        else:
+            ax.set_ylim(0, y_max)
+            ax.set_ylabel("seconds (participant medians)")
+        ax.set_title(title)
+        style_axes(ax)
+
+    fig.legend(handles=[
+        Line2D([], [], marker="o", linestyle="", color=INK2, markeredgecolor=SURFACE, markersize=7,
+               label="one participant"),
+        Line2D([], [], color=INK, linewidth=2, label="mean across participants"),
+        Line2D([], [], color=INK, linewidth=1.6, marker="_", markersize=10,
+               label="95% CI across participants (t)"),
+        Line2D([], [], linestyle=DASH, color=INK2, label="chance"),
+    ], loc="upper right", ncol=4, bbox_to_anchor=(0.995, 1.0), **LEGEND_STYLE)
+    finish(fig, out_dir, "group_accuracy_rt_by_context.png", title="Application vs inference",
+           note=CONTEXT_NOTE, rect=(0, 0.04, 1, 0.94))
+
+# --------------------------------------------------------------------------- #
 def plot_descriptive(results_dir: Path) -> None:
     tables_dir = results_dir / "descriptive" / "tables"
     plots_dir = results_dir / "descriptive" / "plots"
     names = ["overall_subject", "session_subject", "session_group", "session_family_subject",
-             "session_family_group", "family_subject", "family_group", "rule_subject", "rule_group"]
+             "session_family_group", "family_subject", "family_group", "rule_subject", "rule_group", "context_subject", "context_group"]
     missing = [n for n in names if not (tables_dir / f"{n}.csv").is_file()]
     if missing:
         raise SystemExit(f"missing tables in {tables_dir}: {', '.join(missing)} - run descriptive.py first")
@@ -441,8 +519,9 @@ def plot_descriptive(results_dir: Path) -> None:
                             by_family=True)
     plot_group_accuracy_by_family(t["family_subject"], t["family_group"], plots_dir)
     plot_group_accuracy_by_rule(t["rule_subject"], t["rule_group"], plots_dir)
- 
- 
+    plot_group_accuracy_rt_by_context(t["context_subject"], t["context_group"], plots_dir)
+
+
 # --------------------------------------------------------------------------- #
 # DDM: <model>_parameters_by_participant, <model>_drift_by_<family|context>, <model>_effects #
 # All intervals are 95 % posterior credible intervals (2.5 % - 97.5 % quantiles). #

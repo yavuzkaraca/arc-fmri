@@ -15,12 +15,14 @@ SUBJECT_TABLES = {  # table name -> grouping columns
     "session_family": ["participant", "session", "family"],
     "family": ["participant", "family"],
     "rule": ["participant", "family", "rule"],
+    "context": ["participant", "context"],
 }
 GROUP_TABLES = {  # table name -> (grouping columns across participants, metrics)
     "session": (["session"], ["accuracy", "rt_median"]),
     "session_family": (["session", "family"], ["accuracy", "rt_median"]),
     "family": (["family"], ["accuracy", "rt_median"]),
     "rule": (["family", "rule"], ["accuracy"]),
+    "context": (["context"], ["accuracy", "rt_median"]),
 }
 
 
