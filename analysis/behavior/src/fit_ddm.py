@@ -25,6 +25,7 @@ Usage:  press Run (uses the MODEL / SAMPLES / BURN / CHAINS block below), or
         python fit_ddm.py --model family --samples 6000 --burn 2000 --chains 4
 
         for example:
+        conda activate arc-hddm
         python src/fit_ddm.py --model context --samples 1000 --burn 300 --chains 3
 """
 from __future__ import annotations
@@ -41,13 +42,13 @@ from common import DDM_TRIALS_CSV, RESULTS_DIR
  
 # --- settings used when you press the Run button (no command-line arguments) ---------------
 MODEL = "context"                        # base | family | context | session | session_all
-SAMPLES, BURN, CHAINS = 1000, 300, 3   # quick test run; use 6000, 2000, 4 for a real fit
+SAMPLES, BURN, CHAINS = 3000, 1000, 4   # quick test run; use 6000, 2000, 4 for a real fit
 # -------------------------------------------------------------------------------------------
  
 MODEL_NAMES = ["base", "family", "context", "session", "session_all"]
 P_OUTLIER = 0.05
 INCLUDE = ["v", "a", "t"]  # HDDM >= 0.9.8 estimates only what is listed here
-RHAT_LIMIT = 1.1
+RHAT_LIMIT = 1.02
  
  
 def make_model(name: str, data: pd.DataFrame):
